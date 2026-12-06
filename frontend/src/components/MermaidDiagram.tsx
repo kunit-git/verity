@@ -11,6 +11,9 @@ const MERMAID_CONFIG = {
   // Diagram source is user-supplied custom-field content shown to other users,
   // so a looser level would allow stored XSS.
   securityLevel: "strict" as const,
+  // Mermaid 12 defaults to ELK; keep the dagre layout existing diagrams were
+  // drawn with. A diagram can still opt in via `config: layout: elk` front matter.
+  layout: "dagre",
   theme: "base" as const,
   themeVariables: {
     // backgrounds

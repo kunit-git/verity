@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
+from rest_framework.validators import UniqueValidator
 
 from .models import Vault, VaultAuditLog, VaultMembership
 
@@ -41,6 +42,20 @@ class VaultSerializer(serializers.ModelSerializer):
             "locked_by",
             "created_at",
         ]
+        # Mirror the partial unique constraints on live vaults. DRF does not
+        # derive these validators for single-field conditional constraints when
+        # the condition field (is_deleted) is not on the serializer, so without
+        # them a duplicate would surface as a database IntegrityError.
+        extra_kwargs = {
+            "name": {"validators": [UniqueValidator(
+                queryset=Vault._default_manager.filter(is_deleted=False),
+                message="A vault with this name already exists.",
+            )]},
+            "slug": {"validators": [UniqueValidator(
+                queryset=Vault._default_manager.filter(is_deleted=False),
+                message="A vault with this slug already exists.",
+            )]},
+        }
 
     def get_member_count(self, obj):
         return VaultMembership.objects.filter(vault=obj).count()

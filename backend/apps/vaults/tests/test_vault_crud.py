@@ -1,5 +1,6 @@
 import pytest
 from apps.relations.models import RelationType
+from conftest import VaultFactory
 
 
 URL = "/api/v1/vaults/"
@@ -39,12 +40,25 @@ class TestVaultCreate:
             "name": vault.name, "slug": "diff-slug",
         }, format="json")
         assert r.status_code == 400
+        assert "name" in r.data
 
     def test_duplicate_slug(self, site_admin_client, vault):
         r = site_admin_client.post(URL, {
             "name": "Different Name", "slug": vault.slug,
         }, format="json")
         assert r.status_code == 400
+        assert "slug" in r.data
+
+    def test_reuses_name_and_slug_of_deleted_vault(self, site_admin_client, vault):
+        name, slug = vault.name, vault.slug
+        vault.delete()
+        r = site_admin_client.post(URL, {"name": name, "slug": slug}, format="json")
+        assert r.status_code == 201
+
+    def test_invalid_slug(self, site_admin_client):
+        r = site_admin_client.post(URL, {"name": "Bad", "slug": "not a slug"}, format="json")
+        assert r.status_code == 400
+        assert "slug" in r.data
 
     def test_non_admin_forbidden(self, editor_client):
         r = editor_client.post(URL, {
@@ -65,6 +79,18 @@ class TestVaultDetail:
         }, format="json")
         assert r.status_code == 200
         assert r.data["description"] == "Updated"
+
+    def test_patch_keeps_own_name(self, site_admin_client, vault):
+        r = site_admin_client.patch(f"{URL}{vault.id}/", {
+            "name": vault.name, "slug": vault.slug,
+        }, format="json")
+        assert r.status_code == 200
+
+    def test_patch_rejects_other_vaults_name(self, site_admin_client, vault):
+        other = VaultFactory()
+        r = site_admin_client.patch(f"{URL}{vault.id}/", {"name": other.name}, format="json")
+        assert r.status_code == 400
+        assert "name" in r.data
 
     def test_delete(self, site_admin_client):
         r = site_admin_client.post(URL, {"name": "ToDelete", "slug": "to-delete"}, format="json")

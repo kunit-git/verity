@@ -32,7 +32,7 @@ COPY . .
 RUN npm run build
 
 
-FROM nginx:1.30-alpine AS prod
+FROM nginx:1.31-alpine AS prod
 
 # Only VERITY_* variables are substituted into the config template, so Nginx's
 # own $variables are left alone.

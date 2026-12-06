@@ -10,5 +10,5 @@ PyJWT==2.15.1
 python-decouple==3.8
 sqlparse==0.6.0
 openai==1.78.0
-anthropic==0.49.0
+anthropic==2.17.0
 gunicorn==27.0.1

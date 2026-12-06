@@ -123,25 +123,44 @@ class TestRelationList:
         assert r.status_code == 200
         assert r.data["count"] >= 1
 
-    def test_filter_by_source(self, editor_client, item_type, editor_user, trace_type):
-        src = ItemFactory(item_type=item_type, created_by=editor_user)
-        tgt = ItemFactory(item_type=item_type, created_by=editor_user)
-        editor_client.post(URL, {
-            "relation_type": str(trace_type.id),
-            "source": str(src.id), "target": str(tgt.id),
+    @staticmethod
+    def _relate(client, relation_type, source, target):
+        r = client.post(URL, {
+            "relation_type": str(relation_type.id),
+            "source": str(source.id), "target": str(target.id),
         }, format="json")
-        r = editor_client.get(f"{URL}?source={src.id}")
-        assert r.data["count"] == 1
+        assert r.status_code == 201, r.data
+        return r.data["id"]
+
+    def test_filter_by_source(self, editor_client, item_type, editor_user, trace_type):
+        a, b, c = (ItemFactory(item_type=item_type, created_by=editor_user) for _ in range(3))
+        expected = self._relate(editor_client, trace_type, a, b)
+        self._relate(editor_client, trace_type, c, b)
+        r = editor_client.get(f"{URL}?source={a.id}")
+        assert r.status_code == 200
+        assert [rel["id"] for rel in r.data["results"]] == [expected]
 
     def test_filter_by_target(self, editor_client, item_type, editor_user, trace_type):
-        src = ItemFactory(item_type=item_type, created_by=editor_user)
-        tgt = ItemFactory(item_type=item_type, created_by=editor_user)
-        editor_client.post(URL, {
-            "relation_type": str(trace_type.id),
-            "source": str(src.id), "target": str(tgt.id),
-        }, format="json")
-        r = editor_client.get(f"{URL}?target={tgt.id}")
-        assert r.data["count"] == 1
+        a, b, c = (ItemFactory(item_type=item_type, created_by=editor_user) for _ in range(3))
+        expected = self._relate(editor_client, trace_type, a, b)
+        self._relate(editor_client, trace_type, a, c)
+        r = editor_client.get(f"{URL}?target={b.id}")
+        assert r.status_code == 200
+        assert [rel["id"] for rel in r.data["results"]] == [expected]
+
+    def test_filter_by_relation_type(
+        self, editor_client, item_type, editor_user, trace_type, composition_type
+    ):
+        a, b, c, d = (ItemFactory(item_type=item_type, created_by=editor_user) for _ in range(4))
+        expected = self._relate(editor_client, trace_type, a, b)
+        self._relate(editor_client, composition_type, c, d)
+        r = editor_client.get(f"{URL}?relation_type={trace_type.id}")
+        assert r.status_code == 200
+        assert [rel["id"] for rel in r.data["results"]] == [expected]
+
+    def test_invalid_filter_value_is_rejected(self, editor_client):
+        r = editor_client.get(f"{URL}?source=not-a-uuid")
+        assert r.status_code == 400
 
 
 class TestRelationDelete:

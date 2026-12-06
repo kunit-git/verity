@@ -7,8 +7,17 @@
 #                        certificate under /etc/letsencrypt/live/<name>/
 #
 # These starting limits are per client IP; tune for shared corporate networks.
-limit_req_zone $binary_remote_addr zone=verity_auth:10m rate=10r/m;
-limit_req_zone $binary_remote_addr zone=verity_agent:10m rate=30r/m;
+# Only state-changing requests count: sign-in attempts, setup, registration,
+# admin form posts and AI chat are POSTs. Reads such as the SPA's setup-status
+# check on every page load get an empty key, which nginx does not limit.
+map $request_method $verity_limit_key {
+    GET     "";
+    HEAD    "";
+    OPTIONS "";
+    default $binary_remote_addr;
+}
+limit_req_zone $verity_limit_key zone=verity_auth:10m rate=10r/m;
+limit_req_zone $verity_limit_key zone=verity_agent:10m rate=30r/m;
 
 server_tokens off;
 

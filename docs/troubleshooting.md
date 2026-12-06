@@ -10,7 +10,7 @@
 | Port already allocated | Another service owns 5432, 8000, or 5173. Stop the conflicting evaluation service or use a local Compose override and matching API/DB settings. Do not delete an existing database volume to fix a port conflict. |
 | Setup says database unavailable | Inspect backend logs and DB health; verify host, port, name, role, and password. `db` is the hostname inside Compose; host development uses localhost. |
 | Setup returns 409 | A site admin already exists. Log in or follow account recovery instead of attempting setup again. |
-| Setup/login returns 429 | A setup or proxy rate limit was reached. Wait and check the client IP/proxy settings. |
+| Setup/login returns 429 | Too many sign-in, setup, registration, or admin form submissions from one client IP (Nginx counts only POSTs and other writes, 10 per minute). Wait a minute; if many users share one IP, raise the limit in the Nginx config, and check that a proxy in front is not hiding client IPs. |
 | Login returns 401 | Verify credentials and that the account is active. Self-registration remains locked until a site admin unlocks it. |
 | No vaults available after fresh setup | Create the initial vault with the bootstrap command in the [quick start](../README.md#quick-start-with-docker), then reload. `seed_data` alone does not create a vault. |
 | A newly added user has no vault | Account activation and membership are separate. Add the active account to the intended vault in **Vaults**. |

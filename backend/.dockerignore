@@ -17,3 +17,4 @@ venv/
 backups/
 *.env.local
 .DS_Store
+staticfiles/

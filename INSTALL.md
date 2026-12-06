@@ -3,9 +3,11 @@
 [Documentation index](docs/README.md) · [Configuration](docs/configuration.md) ·
 [Operations](docs/operations.md) · [Troubleshooting](docs/troubleshooting.md)
 
-Use Docker Compose for local evaluation/development. For a publicly reachable app,
-use the HTTPS deployment below. Public network access still requires a Verity
-login and vault permissions; it does not make project data anonymously readable.
+Use `docker-compose.yml` for local evaluation/development. For a publicly
+reachable app, choose either [production with Docker Compose](#production-with-docker-compose)
+or the [host-based HTTPS deployment](#public-https-deployment). Public network
+access still requires a Verity login and vault permissions; it does not make
+project data anonymously readable.
 
 ## Local installation with Docker Compose
 
@@ -48,12 +50,132 @@ there. Use only in an evaluation database. The demo login is `demo` /
 `DEMOdemo123!`. See [startup controls](docs/configuration.md#docker-startup-controls)
 for the exact behavior of reset and example flags.
 
+## Production with Docker Compose
+
+`docker-compose.prod.yml` runs three containers on one Linux host:
+
+| Service | Image | Role |
+| --- | --- | --- |
+| `db` | `postgres:16-alpine` | Database on the `verity-prod_pgdata` volume; reachable only from `backend`. |
+| `backend` | `backend/Dockerfile` (`prod` stage) | Gunicorn with production settings as a non-root user. Not published on any host port. |
+| `web` | `frontend/Dockerfile` (`prod` stage) | Nginx: serves the built SPA and Django admin static files, proxies `/api/` and `/admin/`, terminates TLS, and applies the same rate limits as [nginx.conf](docs/deployment/nginx.conf). Publishes ports 80 and 443. |
+
+On every start the backend waits for the database, applies migrations, seeds
+built-in relation types, and publishes admin static files. It refuses to start if
+`RECREATE_DB`, `RECREATE_ADMIN`, or `LOAD_EXAMPLE` is set: those development
+flags do not exist in production. The project name `verity-prod` keeps its
+containers and volumes separate from the development stack.
+
+### 1. Prepare the host
+
+Install Docker Engine with the Compose plugin, Git, and Certbot. Point the
+domain's DNS at the host and allow inbound TCP 80 and 443 only. Clone the
+repository (for example to `/opt/verity`) and work from its root.
+
+### 2. Configure
+
+```bash
+cp .env.production.example .env.production
+chmod 600 .env.production
+python3 -c "import secrets; print(secrets.token_urlsafe(64))"   # SECRET_KEY
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # DB_PASSWORD
+```
+
+Set `VERITY_SERVER_NAME`, `SECRET_KEY`, and `DB_PASSWORD` in `.env.production`.
+Never commit it, and back it up securely. `DB_PASSWORD` initializes the database
+role only when the volume is first created; to change it later, run
+`ALTER ROLE verity PASSWORD ...` in the database and then update the file.
+Optional settings are listed in the example file.
+
+Point Compose at the production files for the rest of this shell session. Plain
+`docker compose` commands in that shell then act on production:
+
+```bash
+export COMPOSE_FILE=docker-compose.prod.yml COMPOSE_ENV_FILES=.env.production
+```
+
+### 3. Obtain a TLS certificate
+
+The `web` container reads certificates from `/etc/letsencrypt/live/<VERITY_SERVER_NAME>/`
+on the host (override with `TLS_DIR`). Issue the first certificate before
+starting the stack, while port 80 is still free:
+
+```bash
+sudo certbot certonly --standalone -d verity.example.com
+```
+
+Then switch renewals to the webroot that the container serves, and reload Nginx
+after each renewal:
+
+```bash
+sudo install -d -m 755 /var/www/letsencrypt
+sudo certbot reconfigure --cert-name verity.example.com --webroot -w /var/www/letsencrypt
+printf '#!/bin/sh\ncd /opt/verity && docker compose -f docker-compose.prod.yml --env-file .env.production exec -T web nginx -s reload\n' | sudo tee /etc/letsencrypt/renewal-hooks/deploy/reload-verity-web >/dev/null
+sudo chmod 755 /etc/letsencrypt/renewal-hooks/deploy/reload-verity-web
+sudo certbot renew --dry-run
+```
+
+Run `certbot renew --dry-run` after the stack is up; it needs the container
+serving port 80.
+
+### 4. Start and initialize
+
+```bash
+./deploy.sh
+docker compose logs --tail=100 backend web
+```
+
+`deploy.sh` checks `.env.production` and the certificate, builds the images,
+starts the stack, waits for every health check, and makes a test API request
+through Nginx. It reports when first-admin setup is still pending. Run
+`./deploy.sh --help` for options.
+
+Open `https://verity.example.com`, complete first-admin setup immediately, then
+create the first vault and, unless you want self-registration, disable it:
+
+```bash
+docker compose exec backend python manage.py shell -c "from django.contrib.auth import get_user_model; from apps.vaults.models import Vault; Vault.objects.get_or_create(slug='workspace', defaults={'name': 'Workspace', 'created_by': get_user_model().objects.filter(is_site_admin=True).first()})"
+docker compose exec backend python manage.py shell -c "from apps.accounts.models import SiteSettings; s = SiteSettings.get(); s.registration_enabled = False; s.save()"
+docker compose exec backend python manage.py check --deploy
+```
+
+`check --deploy` reports `security.W005` and `security.W021` unless you opt in to
+`SECURE_HSTS_INCLUDE_SUBDOMAINS` and `SECURE_HSTS_PRELOAD`; enable those only when
+every subdomain is HTTPS-only. Do not load demo accounts into production. Then run
+the [public access checks](#7-verify-public-access).
+
+### 5. Update, back up, and recover
+
+Startup applies migrations, so an update is:
+
+```bash
+./deploy.sh --pull
+```
+
+This fast-forwards the checkout, then dumps the running database to
+`backups/verity-prod-<time>-<revision>.dump` and checks that the dump can be
+read before it changes anything. Copy each dump off the host. If containers do
+not become healthy, the script prints their logs and the backup path. Source
+rollback alone is not a database rollback; see
+[Operations](docs/operations.md#update-a-manual-deployment).
+
+Back up and restore with the commands in [Operations](docs/operations.md#back-up-and-verify)
+in a shell where `COMPOSE_FILE`/`COMPOSE_ENV_FILES` are exported as above. A
+volume on the same host is not a backup; copy archives and `.env.production`
+off the host. `docker compose down` keeps the database volume; `down -v`
+deletes it.
+
+The backend container needs outbound internet access only if the optional AI
+feature is enabled. Container logs rotate at 5 x 10 MB per service; view them with
+`docker compose logs`.
+
 ## Public HTTPS deployment
 
 This reference layout targets a Linux host with systemd and Ubuntu-style Nginx
 configuration paths (for example Ubuntu 24.04). It uses one HTTPS origin for the
 SPA, API, and Django admin, a loopback-only Gunicorn process, and local PostgreSQL.
-It does not use the development Compose containers in production.
+It does not use containers; see [production with Docker Compose](#production-with-docker-compose)
+for the containerized equivalent.
 
 ### 1. Prepare the host and domain
 
@@ -88,7 +210,6 @@ sudo install -d -o verity -g verity /opt/verity
 sudo -u verity git clone REPOSITORY_URL /opt/verity
 sudo -u verity python3 -m venv /opt/verity/.venv
 sudo -u verity /opt/verity/.venv/bin/pip install -r /opt/verity/backend/requirements.txt
-sudo -u verity /opt/verity/.venv/bin/pip install gunicorn
 ```
 
 Create a database role with a unique password at the prompt, then its database:

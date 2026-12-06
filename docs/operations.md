@@ -104,12 +104,16 @@ sudo journalctl -u verity -n 100 --no-pager
 
 Stop if any step fails; do not keep running subsequent steps. Run the public
 access checks in INSTALL.md after startup. Review Gunicorn updates separately
-because it is installed as a deployment dependency. Source rollback alone is not
+because it is pinned in `backend/requirements.txt`. Source rollback alone is not
 a database rollback: migrations can be incompatible with older code. Recover the
 matching code, configuration, and database backup together when necessary.
 
 For the evaluation Docker stack, back up first, update the checkout, and run
 `docker compose up -d --build`. Keep reset/example flags off during upgrades.
+For the production Compose stack, follow
+[INSTALL.md](../INSTALL.md#5-update-back-up-and-recover); the Docker backup,
+restore, and account-recovery commands here apply once `COMPOSE_FILE` and
+`COMPOSE_ENV_FILES` are exported as described there.
 
 ## Account recovery
 

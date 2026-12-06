@@ -9,6 +9,7 @@ there is no anonymous vault-sharing mode.
 | --- | --- |
 | Run Verity locally | [Quick start](../README.md#quick-start-with-docker) |
 | Create my first project and work with a team | [User guide](user-guide.md) |
+| Run Verity in production containers | [Production with Docker Compose](../INSTALL.md#production-with-docker-compose) |
 | Make the app reachable on a public HTTPS domain | [Installation and deployment](../INSTALL.md#public-https-deployment) |
 | Understand every configuration setting | [Configuration reference](configuration.md) |
 | Back up, restore, upgrade, or recover access | [Operations](operations.md) |

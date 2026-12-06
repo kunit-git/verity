@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Container entrypoint for the Verity backend.
+# Development container entrypoint for the Verity backend. The production
+# image uses docker/entrypoint-prod.sh, which has none of the reset flags below.
 #
 # On every start it waits for Postgres, brings the schema up to date
 # (running migrations only when there is something to apply), seeds the
@@ -12,9 +13,6 @@
 #
 set -euo pipefail
 
-DB_HOST="${DB_HOST:-db}"
-DB_PORT="${DB_PORT:-5432}"
-
 is_true() {
     case "${1:-}" in
         1 | true | TRUE | yes | YES | on | ON) return 0 ;;
@@ -22,31 +20,8 @@ is_true() {
     esac
 }
 
-echo "Waiting for database at ${DB_HOST}:${DB_PORT}..."
-python - <<'PY'
-import os, sys, time
-import psycopg
-
-host = os.environ.get("DB_HOST", "db")
-port = os.environ.get("DB_PORT", "5432")
-user = os.environ.get("DB_USER", "verity")
-password = os.environ.get("DB_PASSWORD", "verity_dev")
-
-deadline = time.time() + 60
-while True:
-    try:
-        psycopg.connect(
-            host=host, port=port, user=user, password=password, dbname="postgres",
-            connect_timeout=5,
-        ).close()
-        break
-    except Exception as exc:  # noqa: BLE001
-        if time.time() > deadline:
-            print(f"Database not reachable after 60s: {exc}", file=sys.stderr)
-            sys.exit(1)
-        time.sleep(1)
-PY
-echo "Database is ready."
+# Connect to the maintenance database: RECREATE_DB may drop the app database.
+python /app/docker/wait_for_db.py postgres
 
 if is_true "${RECREATE_DB:-0}"; then
     echo "RECREATE_DB set — dropping and recreating the database..."

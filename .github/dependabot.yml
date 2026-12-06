@@ -20,3 +20,7 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+    ignore:
+      # Stay on the Node.js 24 LTS line used by CI; move deliberately.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]

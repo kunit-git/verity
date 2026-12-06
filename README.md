@@ -68,7 +68,7 @@ Use Python 3.12 or newer (Docker and CI use 3.14), Node.js 24, npm, and PostgreS
 docker compose up -d db
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r backend/requirements.txt
+pip install -r backend/requirements-dev.txt
 cp backend/.env.example backend/.env
 cd backend
 python manage.py migrate

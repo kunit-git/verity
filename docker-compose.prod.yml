@@ -1,0 +1,97 @@
+# Production stack: PostgreSQL, Gunicorn (Django) and Nginx (SPA + reverse proxy
+# + TLS). See INSTALL.md "Production with Docker Compose".
+#
+#   cp .env.production.example .env.production   # then fill it in
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+#
+# The explicit project name keeps this stack's containers and volumes apart from
+# the development stack in docker-compose.yml, even in the same checkout.
+name: verity-prod
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: verity
+      POSTGRES_USER: verity
+      # Used only when the volume is first initialized. Changing it later does
+      # not change the role's password; see INSTALL.md.
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env.production}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U verity -d verity"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  backend:
+    build:
+      context: ./backend
+      target: prod
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DJANGO_SETTINGS_MODULE: verity.settings.production
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env.production}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-${VERITY_SERVER_NAME}}
+      CORS_ALLOWED_ORIGINS: https://${VERITY_SERVER_NAME}
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: verity
+      DB_USER: verity
+      DB_PASSWORD: ${DB_PASSWORD}
+      # Safe: Gunicorn is not published; only Nginx can reach it, and Nginx
+      # overwrites X-Forwarded-Proto.
+      TRUST_PROXY_HEADERS: "True"
+      SECURE_HSTS_INCLUDE_SUBDOMAINS: ${SECURE_HSTS_INCLUDE_SUBDOMAINS:-False}
+      SECURE_HSTS_PRELOAD: ${SECURE_HSTS_PRELOAD:-False}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-3}
+    volumes:
+      - static:/app/staticfiles
+    # No published ports. "web" reaches it for proxying; "data" reaches the
+    # database. "web" is not internal because the optional AI feature calls
+    # external provider APIs.
+    networks: [data, web]
+    logging: *logging
+
+  web:
+    build:
+      context: ./frontend
+      target: prod
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      VERITY_SERVER_NAME: ${VERITY_SERVER_NAME:?Set VERITY_SERVER_NAME in .env.production}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - static:/var/www/verity-static:ro
+      - ${TLS_DIR:-/etc/letsencrypt}:/etc/letsencrypt:ro
+      - ${ACME_WEBROOT:-/var/www/letsencrypt}:/var/www/letsencrypt:ro
+    networks: [web]
+    logging: *logging
+
+networks:
+  # Database traffic only; no route outside the host.
+  data:
+    internal: true
+  web:
+
+volumes:
+  pgdata:
+  static:

@@ -13,7 +13,9 @@ Docker Compose reads the repository-root `.env` for `${...}` interpolation in
 `docker-compose.yml`. That does not automatically pass every variable into a
 container. The supplied Compose file explicitly sets development/database values;
 putting production variables in a root `.env` does not convert this stack to
-production. Use the [public HTTPS guide](../INSTALL.md#public-https-deployment).
+production. For production use `docker-compose.prod.yml` with `.env.production`
+([guide](../INSTALL.md#production-with-docker-compose)) or the
+[host-based HTTPS guide](../INSTALL.md#public-https-deployment).
 
 `ensure_admin` and the container startup script read `os.environ` directly.
 Provisioning credentials therefore must be exported to their process, not merely
@@ -65,12 +67,33 @@ These flags remain in an already-created container's environment. After using a
 one-time flag, recreate the backend with the flag omitted or set to `0` before any
 restart. `docker compose restart` does not re-read changed environment settings.
 Use `changepassword` for password recovery instead of recreating an account.
+These controls exist only in the development image; the production image refuses
+to start when any of them is set.
+
+## Production Compose variables
+
+`docker-compose.prod.yml` reads these from `.env.production` (see
+[.env.production.example](../.env.production.example)) and sets the remaining
+Django variables itself: `DB_HOST=db`, `TRUST_PROXY_HEADERS=True`, and
+`CORS_ALLOWED_ORIGINS=https://<VERITY_SERVER_NAME>`.
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `VERITY_SERVER_NAME` | Required | Public hostname for Nginx, the certificate path, and the default `ALLOWED_HOSTS`. |
+| `SECRET_KEY` | Required | Django signing key, as above. |
+| `DB_PASSWORD` | Required | Database role password; applied by PostgreSQL only when the volume is first initialized. |
+| `ALLOWED_HOSTS` | `VERITY_SERVER_NAME` | Override to accept additional hostnames. |
+| `WEB_CONCURRENCY` | `3` | Gunicorn worker processes. |
+| `HTTP_PORT` / `HTTPS_PORT` | `80` / `443` | Host ports (optionally `address:port`) published by the `web` container. |
+| `TLS_DIR` | `/etc/letsencrypt` | Host directory containing `live/<VERITY_SERVER_NAME>/fullchain.pem` and `privkey.pem`. |
+| `ACME_WEBROOT` | `/var/www/letsencrypt` | Host directory served at `/.well-known/acme-challenge/` for certificate renewal. |
+| `SECURE_HSTS_INCLUDE_SUBDOMAINS`, `SECURE_HSTS_PRELOAD` | `False` | As above. |
 
 ## Frontend
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `VITE_API_PROXY_TARGET` | `http://127.0.0.1:8000` | Development proxy destination; Compose sets `http://backend:8000`. |
+| `VITE_API_PROXY_TARGET` | `http://127.0.0.1:8000` | Development proxy destination; the development Compose stack sets `http://backend:8000`. |
 | `VITE_USE_POLLING` | False | Set `true` for file watching over Docker bind mounts. |
 
 The browser API base is `/api/v1`, relative to the frontend origin. The production

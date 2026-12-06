@@ -1,0 +1,43 @@
+# Nginx server configuration for the production web container
+# (docker-compose.prod.yml) behind another reverse proxy that terminates TLS:
+# VERITY_TLS=proxy. Serves plain HTTP on container port 80 and needs no
+# certificate. Publish it on a loopback address (HTTP_PORT=127.0.0.1:<port>)
+# so that only the outer proxy, or a tunnel to it, can connect: this server
+# trusts the scheme and client address that the proxy reports.
+#
+# Rendered at startup with only VERITY_* environment variables substituted:
+#   VERITY_SERVER_NAME     public hostname
+#   VERITY_REAL_IP_HEADER  request header carrying the visitor's address, used
+#                          for rate limits (X-Forwarded-For by default;
+#                          CF-Connecting-IP behind Cloudflare)
+
+# The outer proxy terminated TLS; pass on the scheme it reports.
+map $http_x_forwarded_proto $verity_proxy_proto {
+    ""      $scheme;
+    default $http_x_forwarded_proto;
+}
+
+server {
+    listen 80;
+    server_name ${VERITY_SERVER_NAME};
+
+    # Connections arrive from Docker's port publishing on the host, so the
+    # peer is a loopback or private address.
+    set_real_ip_from 127.0.0.1;
+    set_real_ip_from ::1;
+    set_real_ip_from 10.0.0.0/8;
+    set_real_ip_from 172.16.0.0/12;
+    set_real_ip_from 192.168.0.0/16;
+    set_real_ip_from fc00::/7;
+    real_ip_header ${VERITY_REAL_IP_HEADER};
+    real_ip_recursive on;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    set $verity_forwarded_proto $verity_proxy_proto;
+    include /etc/nginx/verity-app.conf;
+}

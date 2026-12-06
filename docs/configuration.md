@@ -87,6 +87,8 @@ Django variables itself: `DB_HOST=db`, `TRUST_PROXY_HEADERS=True`, and
 | `HTTP_PORT` / `HTTPS_PORT` | `80` / `443` | Host ports (optionally `address:port`) published by the `web` container. |
 | `TLS_DIR` | `/etc/letsencrypt` | Host directory containing `live/<VERITY_SERVER_NAME>/fullchain.pem` and `privkey.pem`. |
 | `ACME_WEBROOT` | `/var/www/letsencrypt` | Host directory served at `/.well-known/acme-challenge/` for certificate renewal. |
+| `VERITY_TLS` | `nginx` | `nginx`: the `web` container terminates TLS with the certificate under `TLS_DIR`. `proxy`: it serves plain HTTP for another reverse proxy that terminates TLS, needs no certificate, and passes on that proxy's `X-Forwarded-Proto`. `HTTP_PORT` must then be a loopback address. |
+| `VERITY_REAL_IP_HEADER` | `X-Forwarded-For` | With `VERITY_TLS=proxy`, the request header that carries the visitor's address, used for rate limits. Use `CF-Connecting-IP` when Cloudflare is in front of the proxy. |
 | `SECURE_HSTS_INCLUDE_SUBDOMAINS`, `SECURE_HSTS_PRELOAD` | `False` | As above. |
 
 ## Frontend

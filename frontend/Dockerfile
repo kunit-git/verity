@@ -38,7 +38,16 @@ FROM nginx:1.31-alpine AS prod
 # own $variables are left alone.
 ENV NGINX_ENVSUBST_FILTER=^VERITY_
 
-COPY docker/nginx.conf.template /etc/nginx/templates/default.conf.template
+# VERITY_TLS selects the server template at startup: "nginx" terminates TLS
+# with a Let's Encrypt certificate, "proxy" serves plain HTTP behind another
+# TLS-terminating proxy. See frontend/docker/select-nginx-mode.sh.
+ENV VERITY_TLS=nginx \
+    VERITY_REAL_IP_HEADER=X-Forwarded-For
+
+COPY docker/nginx-http.conf /etc/nginx/conf.d/00-verity-http.conf
+COPY docker/nginx-app.conf /etc/nginx/verity-app.conf
+COPY docker/nginx.conf.template docker/nginx-proxy.conf.template /etc/nginx/verity-templates/
+COPY docker/select-nginx-mode.sh /docker-entrypoint.d/15-verity-tls-mode.sh
 COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80 443

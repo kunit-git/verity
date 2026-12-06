@@ -57,7 +57,8 @@ docker compose exec backend python manage.py populate_example
 
 This replaces the six example vaults and the `demo` account, including edits made
 there. Use it only in an evaluation installation. The demo login is `demo` /
-`DEMOdemo123!`.
+`DEMOdemo123!`, a read-only viewer in each example vault; the site admin is
+made an admin of each.
 
 ## Local development
 

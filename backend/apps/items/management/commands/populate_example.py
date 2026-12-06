@@ -39,8 +39,13 @@ Usage:
     python manage.py populate_example
 """
 
+import sys
+from getpass import getpass
+
 from django.contrib.auth import get_user_model
-from django.core.management.base import BaseCommand
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from apps.items.models import CustomFieldDefinition, CustomFieldValue, DocumentTemplate, Item, ItemType
@@ -53,6 +58,27 @@ User = get_user_model()
 
 class Command(BaseCommand):
     help = "Populate example vaults (AV System + Avionics FMS + Medical Device + Financial Risk + DoD RFP + Enterprise Deal)"
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--prompt-demo-password",
+            action="store_true",
+            help="Prompt for a new demo password before replacing the example vaults.",
+        )
+
+    def _prompt_demo_password(self, user):
+        if not sys.stdin.isatty():
+            raise CommandError("A terminal is required to prompt for the demo password.")
+        password = getpass("New demo password: ")
+        if not password or password == "DEMOdemo123!":
+            raise CommandError("Enter a password different from the published demo password.")
+        if password != getpass("Confirm demo password: "):
+            raise CommandError("The demo passwords do not match.")
+        try:
+            validate_password(password, user)
+        except ValidationError as error:
+            raise CommandError(" ".join(error.messages)) from error
+        return password
 
     # ------------------------------------------------------------------
     # Helpers
@@ -491,14 +517,6 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
-        # Wipe example vaults
-        self._wipe_vault(self.AV_VAULT_SLUG)
-        self._wipe_vault(self.AVIONICS_VAULT_SLUG)
-        self._wipe_vault(self.MEDICAL_VAULT_SLUG)
-        self._wipe_vault(self.FINANCE_VAULT_SLUG)
-        self._wipe_vault(self.DOD_VAULT_SLUG)
-        self._wipe_vault(self.ENTERPRISE_VAULT_SLUG)
-
         # Require an existing site admin — never create one here.
         admin = User.objects.filter(is_site_admin=True).first()
         if not admin:
@@ -507,15 +525,27 @@ class Command(BaseCommand):
                 "before running populate_example."
             )
 
+        demo_account = {"username": "demo", "email": "demo@example.com"}
+        prompt_for_password = options["prompt_demo_password"]
+        password = (
+            self._prompt_demo_password(User(**demo_account))
+            if prompt_for_password else "DEMOdemo123!"
+        )
+
+        # Wipe example vaults
+        self._wipe_vault(self.AV_VAULT_SLUG)
+        self._wipe_vault(self.AVIONICS_VAULT_SLUG)
+        self._wipe_vault(self.MEDICAL_VAULT_SLUG)
+        self._wipe_vault(self.FINANCE_VAULT_SLUG)
+        self._wipe_vault(self.DOD_VAULT_SLUG)
+        self._wipe_vault(self.ENTERPRISE_VAULT_SLUG)
+
         # Create demo author (shared across vaults)
         User.objects.filter(username="demo").delete()
-        self._author = User.objects.create_user(
-            username="demo",
-            email="demo@example.com",
-            password="DEMOdemo123!",
-        )
+        self._author = User.objects.create_user(**demo_account, password=password)
         self.stdout.write(f"  Using site admin: {admin.username}")
-        self.stdout.write("  Created user: demo / DEMOdemo123! (vault role: editor)\n")
+        login = "demo" if prompt_for_password else "demo / DEMOdemo123!"
+        self.stdout.write(f"  Created user: {login} (vault role: viewer)\n")
 
         # ==============================================================
         # VAULT 1 — AV System
@@ -529,7 +559,7 @@ class Command(BaseCommand):
             created_by=admin,
         )
         VaultMembership.objects.create(vault=self._vault, user=admin, role="admin")
-        VaultMembership.objects.create(vault=self._vault, user=self._author, role="editor")
+        VaultMembership.objects.create(vault=self._vault, user=self._author, role="viewer")
         admin.active_vault = self._vault
         admin.save(update_fields=["active_vault"])
         self._author.active_vault = self._vault
@@ -556,7 +586,7 @@ class Command(BaseCommand):
             created_by=admin,
         )
         VaultMembership.objects.create(vault=self._vault, user=admin, role="admin")
-        VaultMembership.objects.create(vault=self._vault, user=self._author, role="editor")
+        VaultMembership.objects.create(vault=self._vault, user=self._author, role="viewer")
 
         self._setup_vault_schema(admin)
 
@@ -579,7 +609,7 @@ class Command(BaseCommand):
             created_by=admin,
         )
         VaultMembership.objects.create(vault=self._vault, user=admin, role="admin")
-        VaultMembership.objects.create(vault=self._vault, user=self._author, role="editor")
+        VaultMembership.objects.create(vault=self._vault, user=self._author, role="viewer")
 
         self._setup_vault_schema(admin)
 
@@ -603,7 +633,7 @@ class Command(BaseCommand):
             created_by=admin,
         )
         VaultMembership.objects.create(vault=self._vault, user=admin, role="admin")
-        VaultMembership.objects.create(vault=self._vault, user=self._author, role="editor")
+        VaultMembership.objects.create(vault=self._vault, user=self._author, role="viewer")
 
         self._setup_vault_schema(admin)
 
@@ -627,7 +657,7 @@ class Command(BaseCommand):
             created_by=admin,
         )
         VaultMembership.objects.create(vault=self._vault, user=admin, role="admin")
-        VaultMembership.objects.create(vault=self._vault, user=self._author, role="editor")
+        VaultMembership.objects.create(vault=self._vault, user=self._author, role="viewer")
 
         self._setup_dod_sales_schema(admin)
 
@@ -651,7 +681,7 @@ class Command(BaseCommand):
             created_by=admin,
         )
         VaultMembership.objects.create(vault=self._vault, user=admin, role="admin")
-        VaultMembership.objects.create(vault=self._vault, user=self._author, role="editor")
+        VaultMembership.objects.create(vault=self._vault, user=self._author, role="viewer")
 
         self._setup_enterprise_sales_schema(admin)
 

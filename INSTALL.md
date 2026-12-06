@@ -47,8 +47,13 @@ docker compose exec backend python manage.py populate_example
 
 This replaces the six example vaults and the `demo` account, including edits
 there. Use only in an evaluation database. The demo login is `demo` /
-`DEMOdemo123!`. See [startup controls](docs/configuration.md#docker-startup-controls)
+`DEMOdemo123!`, a read-only viewer in each example vault. See [startup controls](docs/configuration.md#docker-startup-controls)
 for the exact behavior of reset and example flags.
+
+`./load-examples.sh` does the same with checks and a confirmation prompt. With
+`--prod` it targets the production stack, backs up the database, and prompts
+for a new demo password before replacing the examples. Run from a terminal
+for the password prompt.
 
 ## Production with Docker Compose
 
@@ -58,7 +63,7 @@ for the exact behavior of reset and example flags.
 | --- | --- | --- |
 | `db` | `postgres:16-alpine` | Database on the `verity-prod_pgdata` volume; reachable only from `backend`. |
 | `backend` | `backend/Dockerfile` (`prod` stage) | Gunicorn with production settings as a non-root user. Not published on any host port. |
-| `web` | `frontend/Dockerfile` (`prod` stage) | Nginx: serves the built SPA and Django admin static files, proxies `/api/` and `/admin/`, terminates TLS, and applies the same rate limits as [nginx.conf](docs/deployment/nginx.conf). Publishes ports 80 and 443. |
+| `web` | `frontend/Dockerfile` (`prod` stage) | Nginx: serves the built SPA and Django admin static files, proxies `/api/` and `/admin/`, terminates TLS, and applies the same rate limits as [nginx.conf](docs/deployment/nginx.conf). Publishes ports 80 and 443, or one loopback HTTP port [behind another TLS proxy](#behind-another-tls-proxy). |
 
 On every start the backend waits for the database, applies migrations, seeds
 built-in relation types, and publishes admin static files. It refuses to start if
@@ -117,6 +122,43 @@ sudo certbot renew --dry-run
 
 Run `certbot renew --dry-run` after the stack is up; it needs the container
 serving port 80.
+
+### Behind another TLS proxy
+
+If another reverse proxy already terminates TLS for the domain (for example a
+shared Nginx host, possibly reached over an SSH tunnel, or a CDN in front of
+it), skip step 3 and let that proxy forward plain HTTP to the `web` container.
+Set in `.env.production`:
+
+```bash
+VERITY_TLS=proxy
+HTTP_PORT=127.0.0.1:8002      # the port the outer proxy or tunnel connects to
+HTTPS_PORT=127.0.0.1:8443     # unused in this mode; keeps host port 443 free
+# VERITY_REAL_IP_HEADER=CF-Connecting-IP   # when Cloudflare is in front
+```
+
+The container then needs no certificate, and `deploy.sh` refuses an `HTTP_PORT`
+that is not on a loopback address: in this mode Nginx trusts the
+`X-Forwarded-Proto` and client-address headers it receives. The outer proxy must
+serve HTTPS for `VERITY_SERVER_NAME`, forward every path, and set `Host`,
+`X-Forwarded-Proto`, and `X-Forwarded-For`:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8002;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 180s;
+    proxy_buffering off;
+    client_max_body_size 2m;
+}
+```
+
+Rate limits apply per address from `VERITY_REAL_IP_HEADER`. With
+`X-Forwarded-For`, that is the address the outer proxy saw; if a CDN sits in
+front of it, use the CDN's client header instead, and accept connections at the
+outer proxy only from the CDN so the header cannot be forged.
 
 ### 4. Start and initialize
 

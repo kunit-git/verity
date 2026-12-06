@@ -76,6 +76,10 @@ services:
         condition: service_healthy
     environment:
       VERITY_SERVER_NAME: ${VERITY_SERVER_NAME:?Set VERITY_SERVER_NAME in .env.production}
+      # "nginx": terminate TLS here. "proxy": plain HTTP behind another proxy
+      # that terminates TLS; publish HTTP_PORT on loopback (see INSTALL.md).
+      VERITY_TLS: ${VERITY_TLS:-nginx}
+      VERITY_REAL_IP_HEADER: ${VERITY_REAL_IP_HEADER:-X-Forwarded-For}
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"

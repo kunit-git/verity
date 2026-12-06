@@ -97,14 +97,42 @@ unset SECRET_KEY_VALUE
 # Validates the Compose file and variable interpolation without printing secrets.
 compose config --quiet
 
-TLS_DIR="$(env_value TLS_DIR)"; TLS_DIR="${TLS_DIR:-/etc/letsencrypt}"
-CERT_DIR="$TLS_DIR/live/$SERVER_NAME"
-if [[ -r "$TLS_DIR/live" ]]; then
-    [[ -e "$CERT_DIR/fullchain.pem" && -e "$CERT_DIR/privkey.pem" ]] \
-        || die "No certificate at $CERT_DIR. Issue one first (INSTALL.md, Production with Docker Compose, step 3)."
-else
-    warn "Cannot read $TLS_DIR/live as $(id -un); not checking for the certificate. Nginx fails to start without it."
-fi
+# Use Compose's interpolation inputs, including shell overrides and dotenv comments.
+TLS_CONFIG="$(compose config --environment | sed -n '/^\(VERITY_TLS\|HTTP_PORT\|HTTPS_PORT\)=/p')"
+tls_value() { sed -n "s/^$1=//p" <<< "$TLS_CONFIG"; }
+TLS_MODE="$(tls_value VERITY_TLS)"; TLS_MODE="${TLS_MODE:-nginx}"
+case "$TLS_MODE" in
+nginx)
+    TLS_DIR="$(env_value TLS_DIR)"; TLS_DIR="${TLS_DIR:-/etc/letsencrypt}"
+    CERT_DIR="$TLS_DIR/live/$SERVER_NAME"
+    CERT_HELP="Issue one first (INSTALL.md, Production with Docker Compose, step 3)."
+    if [[ -r "$TLS_DIR/live" ]]; then
+        [[ -e "$CERT_DIR/fullchain.pem" && -e "$CERT_DIR/privkey.pem" ]] \
+            || die "No certificate at $CERT_DIR. $CERT_HELP"
+    elif [[ -x "$TLS_DIR" && ! -e "$TLS_DIR/live" ]]; then
+        # Certbot creates live/ with its first certificate. An empty TLS_DIR is
+        # often one Docker created for the bind mount.
+        die "$TLS_DIR/live does not exist, so no certificate has been issued. $CERT_HELP"
+    else
+        warn "Cannot read $TLS_DIR/live as $(id -un); not checking for the certificate. Nginx fails to start without it."
+    fi
+    ;;
+proxy)
+    # Plain HTTP that trusts forwarded headers must not be reachable directly.
+    HTTP_PORT_VALUE="$(tls_value HTTP_PORT)"
+    case "$HTTP_PORT_VALUE" in
+        127.*:* | "[::1]:"*) ;;
+        *) die "VERITY_TLS=proxy needs HTTP_PORT on a loopback address, such as 127.0.0.1:8002 (now: '${HTTP_PORT_VALUE:-80}')." ;;
+    esac
+    # Nothing listens on container port 443 in this mode, but Compose still
+    # publishes HTTPS_PORT; keep it off public interfaces and free ports.
+    case "$(tls_value HTTPS_PORT)" in
+        127.*:* | "[::1]:"*) ;;
+        *) warn "VERITY_TLS=proxy: set HTTPS_PORT to an unused loopback port, such as 127.0.0.1:8443, so host port 443 is not taken." ;;
+    esac
+    ;;
+*) die "VERITY_TLS must be 'nginx' or 'proxy', not '$TLS_MODE'." ;;
+esac
 
 if [[ -d .git ]] && [[ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
     warn "The checkout has uncommitted changes; they will be deployed."
@@ -144,8 +172,13 @@ fi
 
 # --- Smoke test through Nginx --------------------------------------------------
 step "Smoke testing"
-if ! response="$(compose exec -T web wget -q -O - --no-check-certificate \
-        --header "Host: $SERVER_NAME" "https://127.0.0.1/api/v1/auth/setup/" 2>&1)"; then
+if [[ "$TLS_MODE" == proxy ]]; then
+    smoke=(--header "X-Forwarded-Proto: https" "http://127.0.0.1/api/v1/auth/setup/")
+else
+    smoke=(--no-check-certificate "https://127.0.0.1/api/v1/auth/setup/")
+fi
+if ! response="$(compose exec -T web wget -q -O - \
+        --header "Host: $SERVER_NAME" "${smoke[@]}" 2>&1)"; then
     compose logs --tail=80 backend web || true
     die "API request through Nginx failed: $response"
 fi

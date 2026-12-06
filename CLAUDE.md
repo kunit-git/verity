@@ -41,8 +41,10 @@ Containers: `docker-compose.yml` is the development stack (Vite, `runserver`,
 `dev` image stages). Production is `docker-compose.prod.yml` (project `verity-prod`:
 PostgreSQL, Gunicorn `prod` stage, Nginx `prod` stage with TLS), configured by
 `.env.production` and deployed with `deploy.sh`; see INSTALL.md. The production
-backend entrypoint refuses the development reset/example flags. Keep
-`frontend/docker/nginx.conf.template` in step with `docs/deployment/nginx.conf`.
+backend entrypoint refuses the development reset/example flags. The `web`
+container's Nginx config is split across `frontend/docker/` (`nginx-http.conf`,
+`nginx-app.conf`, and one server template per `VERITY_TLS` mode); keep it in step
+with `docs/deployment/nginx.conf`.
 
 See [API reference](backend/doc/api.md) and [data model](backend/doc/data-model.md)
 for current routes and behavior. Backend apps are accounts, vaults, items,

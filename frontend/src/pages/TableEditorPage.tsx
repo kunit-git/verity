@@ -273,7 +273,7 @@ function TableEditor({ id, existingTable }: { id?: string; existingTable?: Table
         try {
           parsed = JSON.parse(jsonText);
         } catch (e) {
-          throw new Error(`Invalid JSON: ${(e as Error).message}`);
+          throw new Error(`Invalid JSON: ${(e as Error).message}`, { cause: e });
         }
         const result = validateJson(parsed);
         if (!result.ok) throw new Error(result.error);

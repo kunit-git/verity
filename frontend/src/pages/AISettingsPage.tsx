@@ -32,14 +32,16 @@ export default function AISettingsPage() {
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
 
-  useEffect(() => {
-    if (settings) {
-      setAiEnabled(settings.ai_enabled);
-      setProviderType(settings.ai_provider_type);
-      setApiUrl(settings.ai_api_url ?? "");
-      setModel(settings.ai_model ?? "");
-    }
-  }, [settings]);
+  // Copy fetched settings into the form whenever a new settings object
+  // arrives, adjusting state during render rather than in an effect.
+  const [syncedSettings, setSyncedSettings] = useState<typeof settings>(undefined);
+  if (settings && settings !== syncedSettings) {
+    setSyncedSettings(settings);
+    setAiEnabled(settings.ai_enabled);
+    setProviderType(settings.ai_provider_type);
+    setApiUrl(settings.ai_api_url ?? "");
+    setModel(settings.ai_model ?? "");
+  }
 
   const saveMutation = useMutation({
     mutationFn: updateSiteSettings,

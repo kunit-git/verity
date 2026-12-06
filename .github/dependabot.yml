@@ -16,6 +16,10 @@ updates:
     directory: /backend
     schedule:
       interval: weekly
+    ignore:
+      # Stay on the Python release used by CI (3.14); move both together.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: docker
     directory: /frontend
     schedule:

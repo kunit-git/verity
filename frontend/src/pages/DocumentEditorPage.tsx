@@ -892,7 +892,11 @@ function ItemSection({
   const processed = preprocessTemplate(template, item);
 
   // Keep a ref so renderField is always current without changing identity
+  // Latest-ref pattern: the memoized markdown components read renderFieldRef
+  // while their children render, so it must be updated during render, not
+  // in an effect (which would render stale fields). No React Compiler here.
   const renderFieldRef = useRef<FieldRenderer>(() => null);
+  // eslint-disable-next-line react-hooks/refs
   renderFieldRef.current = (name: string) => (
     <FieldWidget
       key={name}
@@ -904,7 +908,7 @@ function ItemSection({
   );
 
   const stableRenderField = useCallback((name: string) => renderFieldRef.current(name), []);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps, react-hooks/refs
   const components = useMemo(() => makeComponents(stableRenderField), []);
 
   return (
@@ -1362,7 +1366,11 @@ function PendingItemSection({
   const template = fakeItem.template ?? fakeItem.default_template;
   const processed = preprocessTemplate(template, fakeItem);
 
+  // Latest-ref pattern: the memoized markdown components read renderFieldRef
+  // while their children render, so it must be updated during render, not
+  // in an effect (which would render stale fields). No React Compiler here.
   const renderFieldRef = useRef<FieldRenderer>(() => null);
+  // eslint-disable-next-line react-hooks/refs
   renderFieldRef.current = (name: string) => (
     <FieldWidget
       key={name}
@@ -1373,7 +1381,7 @@ function PendingItemSection({
     />
   );
   const stableRenderField = useCallback((name: string) => renderFieldRef.current(name), []);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps, react-hooks/refs
   const components = useMemo(() => makeComponents(stableRenderField), []);
 
   const borderColor = DEPTH_COLORS[(item.depth - 1) % DEPTH_COLORS.length];
